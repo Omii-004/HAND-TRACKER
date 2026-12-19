@@ -1,11 +1,15 @@
-import cv2
 import os
+
+import cv2
 import joblib
+from visio.hand_interaction.features import extract_landmark_features
+
 from src.hand_tracker import HandTracker
+
 
 def run_test_dataset():
     # Paths based on your project structure
-    test_folder = "datasets/archive/asl_alphabet_test/asl_alphabet_test" 
+    test_folder = "datasets/archive/asl_alphabet_test/asl_alphabet_test"
     model_path = "models/pose_model.pkl"
 
     if not os.path.exists(test_folder):
@@ -20,7 +24,7 @@ def run_test_dataset():
     tracker = HandTracker(model_path="models/hand_landmarker.task")
 
     print("\n--- RUNNING BLIND TEST ON TEST DATASET ---")
-    
+
     correct = 0
     total = 0
 
@@ -31,46 +35,45 @@ def run_test_dataset():
 
         image_path = os.path.join(test_folder, image_name)
         frame = cv2.imread(image_path)
-        
+
         if frame is None:
             continue
 
-        # In the Kaggle test set, the actual label is usually the first letter of the filename (e.g., "A_test.jpg")
+        # In the Kaggle test set, the label is the first token (e.g., "A_test.jpg")
         expected_label = image_name.split('_')[0]
 
         result = tracker.detect(frame)
 
         if result.hand_landmarks:
             hand = result.hand_landmarks[0]
-            
-            # --- APPLY YOUR EXACT NORMALIZATION ---
-            wrist_x = hand[0].x
-            wrist_y = hand[0].y
-            
-            scale = ((hand[12].x - wrist_x)**2 + (hand[12].y - wrist_y)**2) ** 0.5
-            scale = max(scale, 1e-6)
-            
-            features = []
-            for lm in hand:
-                norm_x = (lm.x - wrist_x) / scale
-                norm_y = (lm.y - wrist_y) / scale
-                features.extend([norm_x, norm_y])
-            
+
+            try:
+                features = extract_landmark_features(hand)
+            except ValueError:
+                print(f"⚠️ INVALID LANDMARKS | Image: {image_name}")
+                continue
+
             # Ask the AI to predict based on the features
             prediction = model.predict([features])[0]
-            
+
             total += 1
             if prediction == expected_label:
                 correct += 1
                 print(f"✅ PASS | Image: {image_name} | AI Guessed: {prediction}")
             else:
-                print(f"❌ FAIL | Image: {image_name} | Expected: {expected_label}, but AI Guessed: {prediction}")
+                print(
+                    f"❌ FAIL | Image: {image_name} | "
+                    f"Expected: {expected_label}, AI Guessed: {prediction}"
+                )
         else:
             print(f"⚠️ NO HAND DETECTED | Image: {image_name}")
 
     if total > 0:
-        print(f"\n[FINAL RESULT] Accuracy on Test Set: {(correct/total)*100:.2f}% ({correct}/{total})")
-    
+        print(
+            f"\n[FINAL RESULT] Accuracy on Test Set: "
+            f"{(correct / total) * 100:.2f}% ({correct}/{total})"
+        )
+
     tracker.close()
 
 if __name__ == "__main__":

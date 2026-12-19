@@ -1,22 +1,36 @@
-import joblib
+import logging
 import warnings
+from collections.abc import Sequence
+
+import joblib
+from visio.hand_interaction.features import LandmarkLike, extract_landmark_features
 
 # Suppress sklearn version warnings for a clean terminal
 warnings.filterwarnings("ignore", category=UserWarning)
+logger = logging.getLogger(__name__)
+
 
 class GestureDetector:
-    def __init__(self, model_path="models/pose_model.pkl"):
-        print("[SYSTEM] Initializing ML Gesture Classifier...")
+    """Static hand pose classifier combining finger-state heuristics and ML."""
+
+    def __init__(self, model_path: str = "models/pose_model.pkl") -> None:
+        logger.info("Initializing ML Gesture Classifier from %s", model_path)
         try:
             self.model = joblib.load(model_path)
             self.ml_active = True
         except FileNotFoundError:
-            print(f"[ERROR] Could not find {model_path}. Falling back to Unknown.")
+            logger.warning("Could not find %s. Falling back to Unknown.", model_path)
             self.model = None
             self.ml_active = False
 
-    def detect(self, hand_landmarks, w, h, hand_label="Right"):
-        if not hand_landmarks:
+    def detect(
+        self,
+        hand_landmarks: Sequence[LandmarkLike] | None,
+        w: int,
+        h: int,
+        hand_label: str = "Right",
+    ) -> tuple[str, list[int]]:
+        if not hand_landmarks or len(hand_landmarks) < 21:
             return "No Hand", [0, 0, 0, 0, 0]
 
         # -------------------------
@@ -42,13 +56,11 @@ class GestureDetector:
         if not self.ml_active:
             return "Unknown", fingers
 
-        # Flatten the 21 landmarks into exactly 42 features (x, y, x, y...)
-        features = []
-        for lm in hand_landmarks:
-            features.extend([lm.x, lm.y])
-
-        # Pass the features to the trained ML Model
-        # model.predict expects a 2D array, so we wrap features in brackets: [features]
-        gesture_name = self.model.predict([features])[0]
+        try:
+            features = extract_landmark_features(hand_landmarks)
+            gesture_name = str(self.model.predict([features])[0])
+        except (ValueError, RuntimeError, IndexError) as exc:
+            logger.warning("Gesture inference failed: %s", exc)
+            return "Unknown", fingers
 
         return gesture_name, fingers
