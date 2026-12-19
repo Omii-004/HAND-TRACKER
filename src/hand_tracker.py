@@ -1,7 +1,9 @@
+import time
+
 import cv2
 import mediapipe as mp
-import time
 import numpy as np
+
 
 class HandTracker:
     def __init__(self, model_path="models/hand_landmarker.task"):
@@ -17,6 +19,7 @@ class HandTracker:
                 num_hands=2
             )
             self.landmarker = HandLandmarker.create_from_options(options)
+            self._last_timestamp_ms = -1
         except Exception as e:
             raise RuntimeError(f"Failed to load model: {model_path}\n{e}")
 
@@ -31,12 +34,13 @@ class HandTracker:
         )
 
         # Generate a strictly increasing timestamp in milliseconds
-        timestamp = int(time.perf_counter() * 1000)
+        timestamp = max(int(time.perf_counter() * 1000), self._last_timestamp_ms + 1)
+        self._last_timestamp_ms = timestamp
 
         # Process the frame
         result = self.landmarker.detect_for_video(mp_image, timestamp)
-        
+
         return result
-        
+
     def close(self):
         self.landmarker.close()

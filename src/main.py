@@ -1,14 +1,18 @@
-import cv2
+import math
 import multiprocessing as mp
 from collections import deque
+from queue import Empty
+
+import cv2
+
 
 # ---------------------------------------------------------
 # 1. THE WORKER PROCESS (Handles all the heavy AI math)
 # ---------------------------------------------------------
 def hand_tracking_worker(input_queue, output_queue, mode):
     # Initialize all modules strictly INSIDE the worker process
-    from src.hand_tracker import HandTracker
     from src.gesture_detector import GestureDetector
+    from src.hand_tracker import HandTracker
     from src.motion_detector import MotionDetector
     from src.system_controller import SystemController
     from src.utils import draw_hand, draw_movement_trail
@@ -16,7 +20,7 @@ def hand_tracking_worker(input_queue, output_queue, mode):
     print("[SYSTEM] Starting AI Worker Process...")
     tracker = HandTracker()
     gesture = GestureDetector()
-    motion = MotionDetector(cooldown_seconds=2.5) 
+    motion = MotionDetector(cooldown_seconds=2.5)
     sys_ctrl = SystemController()
 
     fingertip_ids = [4, 8, 12, 16, 20]
@@ -42,17 +46,17 @@ def hand_tracking_worker(input_queue, output_queue, mode):
             for hand, handedness in zip(result.hand_landmarks, result.handedness):
                 label = handedness[0].category_name
                 detected_labels.append(label)
-                
+
                 frame = draw_hand(frame, hand, w, h)
-                
-                # We always run gesture.detect silently in the background because 
+
+                # We always run gesture.detect silently in the background because
                 # we need the 'fingers_up' variable for the motion trails to work properly
                 gesture_name, fingers_up = gesture.detect(hand, w, h, label)
 
                 for i, fid in enumerate(fingertip_ids):
                     lm = hand[fid]
                     cx, cy = int(lm.x * w), int(lm.y * h)
-                    
+
                     if fid in [4, 8]:
                         movement_history[label][fid].append((cx, cy))
                     else:
@@ -65,9 +69,14 @@ def hand_tracking_worker(input_queue, output_queue, mode):
                 # MOTION DETECTION & TRIGGERS (Only in Mode 2 or 3)
                 # -------------------------
                 if mode in ['2', '3']:
+                    palm_scale_px = math.hypot(
+                        (hand[9].x - hand[0].x) * w,
+                        (hand[9].y - hand[0].y) * h,
+                    )
                     detected_motion = motion.detect_motion(
-                        movement_history[label][4], 
-                        movement_history[label][8]
+                        movement_history[label][4],
+                        movement_history[label][8],
+                        palm_scale=palm_scale_px,
                     )
                     if detected_motion:
                         active_swipe = detected_motion
@@ -95,17 +104,17 @@ def hand_tracking_worker(input_queue, output_queue, mode):
         # -------------------------
         # 🎨 HUD Updates (High-Contrast Black & Cyan Aesthetic)
         # -------------------------
-        
+
         # 1. System Status Panel
-        cv2.rectangle(frame, (10, 10), (340, 50), (0, 0, 0), -1) 
-        
+        cv2.rectangle(frame, (10, 10), (340, 50), (0, 0, 0), -1)
+
         # Dynamic Top-Left Label based on what mode the user selected
         sys_text = 'SYSTEM: AI CORE ACTIVE'
         if mode == '1':
             sys_text = 'SYSTEM: STATIC POSES ONLY'
         elif mode == '2':
             sys_text = 'SYSTEM: MOTION TRACKING ONLY'
-            
+
         cv2.putText(frame, sys_text, (20, 38), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 0), 2)
 
         # 2. Motion Action Popup & Cooldowns (Only in Mode 2 or 3)
@@ -113,23 +122,27 @@ def hand_tracking_worker(input_queue, output_queue, mode):
             cooldown_left = motion.get_remaining_cooldown()
             if cooldown_left > 0:
                 panel_x = w - 350
-                cv2.rectangle(frame, (panel_x, 10), (panel_x + 340, 50), (0, 0, 0), -1) 
-                
+                cv2.rectangle(frame, (panel_x, 10), (panel_x + 340, 50), (0, 0, 0), -1)
+
                 max_bar_width = 160
                 bar_width = int(max_bar_width * (cooldown_left / motion.cooldown_seconds))
-                
-                cv2.rectangle(frame, (panel_x + 10, 25), (panel_x + 10 + max_bar_width, 35), (50, 50, 50), -1)
-                cv2.rectangle(frame, (panel_x + 10, 25), (panel_x + 10 + bar_width, 35), (255, 255, 0), -1)
-                
+
+                cv2.rectangle(
+                    frame, (panel_x + 10, 25), (panel_x + 10 + max_bar_width, 35), (50, 50, 50), -1
+                )
+                cv2.rectangle(
+                    frame, (panel_x + 10, 25), (panel_x + 10 + bar_width, 35), (255, 255, 0), -1
+                )
+
                 cv2.putText(frame, "LOCK: RESET", (panel_x + 185, 36),
                             cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2)
 
             if swipe_display_timer > 0:
                 text_size = cv2.getTextSize(active_swipe, cv2.FONT_HERSHEY_SIMPLEX, 0.7, 2)[0]
                 text_x = 15
-                text_y = h - 25 
-                
-                cv2.rectangle(frame, (text_x - 8, text_y - text_size[1] - 8), 
+                text_y = h - 25
+
+                cv2.rectangle(frame, (text_x - 8, text_y - text_size[1] - 8),
                                      (text_x + text_size[0] + 8, text_y + 8), (0, 0, 0), -1)
                 cv2.putText(frame, active_swipe, (text_x, text_y),
                             cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 0), 2)
@@ -139,7 +152,7 @@ def hand_tracking_worker(input_queue, output_queue, mode):
         if output_queue.full():
             try:
                 output_queue.get_nowait()
-            except:
+            except Empty:
                 pass
         output_queue.put(frame)
 
@@ -152,7 +165,7 @@ def hand_tracking_worker(input_queue, output_queue, mode):
 # ---------------------------------------------------------
 if __name__ == '__main__':
     # Required for Windows multiprocessing compatibility
-    mp.freeze_support() 
+    mp.freeze_support()
 
     # --- NEW: User Mode Selection ---
     print("\n=== SYSTEM INITIALIZATION ===")
@@ -160,7 +173,7 @@ if __name__ == '__main__':
     print("2. Motion Tracking Only")
     print("3. Both Modes Active")
     mode = input("\nEnter choice (1 / 2 / 3): ").strip()
-    
+
     if mode not in ['1', '2', '3']:
         print("[WARNING] Invalid choice. Defaulting to BOTH (3).")
         mode = '3'
@@ -171,11 +184,11 @@ if __name__ == '__main__':
 
     # Pass the 'mode' variable into the worker process
     worker = mp.Process(target=hand_tracking_worker, args=(input_queue, output_queue, mode))
-    worker.daemon = True 
+    worker.daemon = True
     worker.start()
 
     cap = cv2.VideoCapture(0)
-    
+
     display_frame = None
     print("\n[SYSTEM] Main Camera Loop Started.")
 
@@ -207,7 +220,7 @@ if __name__ == '__main__':
             break
 
     # Clean up processes safely
-    input_queue.put(None) 
-    worker.join(timeout=2) 
+    input_queue.put(None)
+    worker.join(timeout=2)
     cap.release()
     cv2.destroyAllWindows()

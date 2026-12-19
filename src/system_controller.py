@@ -1,46 +1,49 @@
+import logging
+
 import pyautogui
 
-# Safeguard: Move mouse to any corner of the screen to stop execution if it loops out of control
+# Safeguard: Move mouse to any corner of the screen to stop execution
 pyautogui.FAILSAFE = True
+logger = logging.getLogger(__name__)
+
 
 class SystemController:
-    def __init__(self):
-        print("[SYSTEM] System Controller Initialized.")
+    """Executes OS-level automation actions from validated motion commands."""
 
-    def trigger_action(self, motion_string):
-        if not motion_string:
+    def __init__(self, enabled: bool = True) -> None:
+        self.enabled = enabled
+        logger.info("System Controller initialized (enabled=%s).", enabled)
+
+    def trigger_action(self, motion_string: str | None) -> None:
+        if not self.enabled or not motion_string:
             return
 
-        # Optimize performance: Normalize string to lowercase and strip whitespaces/arrows
-        clean_motion = motion_string.lower().replace(">>>", "").replace("<<<", "").replace("^^^", "").replace("vvv", "").strip()
+        clean_motion = motion_string.lower()
+        for token in (">>>", "<<<", "^^^", "vvv"):
+            clean_motion = clean_motion.replace(token, "")
+        clean_motion = clean_motion.strip()
 
-        # --- Swipe Actions (Web Navigation & Scrolling) ---
+        try:
+            self._dispatch(clean_motion)
+        except pyautogui.FailSafeException:
+            logger.warning("PyAutoGUI fail-safe triggered; skipping action %s.", clean_motion)
+
+    def _dispatch(self, clean_motion: str) -> None:
         if "swipe right" in clean_motion:
-            pyautogui.press('right')
-            print("[ACTION] Triggered Right Key")
-            
+            pyautogui.press("right")
+            logger.info("Triggered Right Key")
         elif "swipe left" in clean_motion:
-            pyautogui.press('left')
-            print("[ACTION] Triggered Left Key")
-            
-        # ✅ THE FIX: Use 'pgup' and 'pgdn' keys instead of buggy mouse scrolling
+            pyautogui.press("left")
+            logger.info("Triggered Left Key")
         elif "swipe up" in clean_motion:
-            # Swiping hand up pushes the page UP, revealing content below (Page Down)
-            pyautogui.press('pgdn')
-            print("[ACTION] Scrolled Page Down")
-            
+            pyautogui.press("pgdn")
+            logger.info("Scrolled Page Down")
         elif "swipe down" in clean_motion:
-            # Swiping hand down pulls the page DOWN, revealing content above (Page Up)
-            pyautogui.press('pgup')
-            print("[ACTION] Scrolled Page Up")
-
-        # --- Zoom Actions (Time-Series ML Pipeline) ---
+            pyautogui.press("pgup")
+            logger.info("Scrolled Page Up")
         elif "zoom in" in clean_motion:
-            # ✅ THE FIX: Use explicit hotkeys instead of simulated mouse scrolling
-            pyautogui.hotkey('ctrl', '+')
-            # Note: On some keyboards, you may need to use '=' instead of '+'
-            print("[ACTION] Zoomed In")
-            
+            pyautogui.hotkey("ctrl", "+")
+            logger.info("Zoomed In")
         elif "zoom out" in clean_motion:
-            pyautogui.hotkey('ctrl', '-')
-            print("[ACTION] Zoomed Out")
+            pyautogui.hotkey("ctrl", "-")
+            logger.info("Zoomed Out")
