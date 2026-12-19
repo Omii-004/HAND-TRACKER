@@ -1,13 +1,14 @@
-import pandas as pd
 import os
-import joblib
 
+import joblib
+import pandas as pd
 from sklearn.ensemble import RandomForestClassifier
-from sklearn.metrics import accuracy_score
+from sklearn.metrics import accuracy_score, classification_report
 from sklearn.model_selection import (
+    GroupKFold,
     GroupShuffleSplit,
     cross_val_score,
-    train_test_split
+    train_test_split,
 )
 
 
@@ -115,17 +116,24 @@ def train_custom_ai(csv_file, model_output_name, tree_depth):
     accuracy = accuracy_score(y_test, predictions)
 
     print(f"\n[RESULT] Test Accuracy: {accuracy * 100:.2f}%")
+    print("\n--- CLASSIFICATION REPORT ---")
+    print(classification_report(y_test, predictions, zero_division=0))
 
     # -------------------------------
     # CROSS VALIDATION & STABILITY
     # -------------------------------
-    print("\n[SYSTEM] Running Cross Validation...")
+    print("\n[SYSTEM] Running Group Cross Validation...")
 
-    cv_scores = cross_val_score(model, X, y, cv=5, n_jobs=-1)
-    
+    n_splits = min(5, int(groups.nunique()))
+    if n_splits >= 2:
+        gkf = GroupKFold(n_splits=n_splits)
+        cv_scores = cross_val_score(model, X, y, cv=gkf, groups=groups, n_jobs=-1)
+    else:
+        cv_scores = cross_val_score(model, X, y, cv=min(5, len(X)), n_jobs=-1)
+
     mean_acc = cv_scores.mean()
     std_dev = cv_scores.std()
-    variance = std_dev ** 2  # Variance is the square of standard deviation
+    variance = std_dev**2
 
     print(f"[CV] Mean Accuracy: {mean_acc * 100:.2f}%")
     print(f"[CV] Std Dev: {std_dev * 100:.2f}%")
@@ -133,13 +141,12 @@ def train_custom_ai(csv_file, model_output_name, tree_depth):
 
     # --- AI STABILITY DIAGNOSTIC ---
     print("\n--- MODEL STABILITY ---")
-    if variance < 0.0005: 
-        print("[STATUS] 🟢 LOW VARIANCE: Model is highly STABLE. It generalizes perfectly to new data.")
+    if variance < 0.0005:
+        print("[STATUS] 🟢 LOW VARIANCE: Model is highly STABLE.")
     elif variance < 0.0020:
-        print("[STATUS] 🟡 MODERATE VARIANCE: Model is fairly stable, but shows slight fluctuations.")
+        print("[STATUS] 🟡 MODERATE VARIANCE: Model shows slight fluctuations.")
     else:
-        print("[STATUS] 🔴 HIGH VARIANCE: Model is UNSTABLE. It is likely overfitting to the training data.")
-
+        print("[STATUS] 🔴 HIGH VARIANCE: Model is UNSTABLE (likely overfitting).")
     # -------------------------------
     # SAMPLE PREDICTIONS
     # -------------------------------
@@ -165,7 +172,7 @@ def main():
 
     choice = input("\nEnter your choice (1 / 2 / 3): ").strip()
 
-    # ✅ THE FIX: Pointed properly to your datasets/ and models/ folders, and updated to poses_dataset.csv
+    # Point to datasets/ and models/ folders
     tasks = {
         '1': ("datasets/poses_dataset.csv", "models/pose_model.pkl", 5),
         '2': ("datasets/motion_dataset.csv", "models/motion_model.pkl", 7),
